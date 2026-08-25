@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Report — {{ scan.product_name }}{% endblock %}
+
+{% block content %}
+<section class="report-header">
+    <div>
+        <span class="eyebrow">Report SCAN-{{ "%05d"|format(scan.id) }}</span>
+        <h1>{{ scan.product_name }}</h1>
+        <p class="report-date">Scanned on {{ scan.created_at }}</p>
+    </div>
+    <div class="status-badge {{ 'badge-good' if compliance.overall_status == 'COMPLIANT' else 'badge-bad' }}">
+        {{ compliance.overall_status }}
+    </div>
+</section>
+
+{% if ocr_low_confidence %}
+<section class="ocr-warning-banner">
+    ⚠️ <strong>OCR quality warning:</strong> System ko in photos se text padhne mein dikkat aayi
+    (glare, blur, ya low resolution ho sakti hai). Neeche diye "FAIL" results iska result ho sakte hain,
+    label ki asli non-compliance nahi. Behtar lighting mein, seedhi aur clear photo dobara try karo -
+    khaaskar back panel jahan ingredients/MRP/mfg date likhi hoti hai.
+</section>
+{% endif %}
+
+<section class="score-strip">
+    <div class="score-circle {{ 'good' if compliance.compliance_score >= 80 else ('mid' if compliance.compliance_score >= 50 else 'bad') }}">
+        <span>{{ compliance.compliance_score }}%</span>
+    </div>
+    <div class="score-breakdown">
+        <div><span class="dot dot-pass"></span> {{ compliance.passed }} Passed</div>
+        <div><span class="dot dot-warn"></span> {{ compliance.warnings }} Warnings</div>
+        <div><span class="dot dot-fail"></span> {{ compliance.failed }} Failed</div>
+        <div class="total-rules">out of {{ compliance.total_rules }} rules checked, across {{ images|length }} photo{{ 's' if images|length != 1 else '' }}</div>
+    </div>
+    <a href="{{ url_for('download_pdf', scan_id=scan.id) }}" class="btn-secondary">⬇ Download PDF Report</a>
+</section>
+
+<section class="report-body">
+    <div class="image-panel">
+        <h3>Scanned Label Photos</h3>
+        <div class="image-gallery">
+            {% for img in images %}
+            <div class="image-gallery-item">
+                <p class="image-gallery-caption">Side {{ img.side_num }} {% if img.annotated %}<span class="tag">annotated</span>{% endif %}</p>
+                <img src="{{ url_for('static', filename='annotated/' ~ img.filename) if img.annotated else url_for('serve_upload', filename=img.filename) }}" alt="Label side {{ img.side_num }}" class="label-image">
+            </div>
+            {% endfor %}
+        </div>
+        <p class="legend"><span class="dot dot-pass"></span> Detected &amp; valid &nbsp;&nbsp; <span class="dot dot-fail"></span> Missing / invalid</p>
+    </div>
+
+    <div class="results-panel">
+        <h3>Rule-by-Rule Results</h3>
+        {% for r in compliance.results %}
+        <div class="rule-row rule-{{ r.status|lower }}">
+            <div class="rule-row-top">
+                <span class="rule-status-icon">
+                    {% if r.status == 'PASS' %}✓{% elif r.status == 'FAIL' %}✕{% else %}!{% endif %}
+                </span>
+                <span class="rule-label">{{ r.label }}</span>
+                <span class="rule-id">{{ r.rule_id }}</span>
+            </div>
+            <p class="rule-reason">{{ r.reason }}</p>
+            {% if r.extracted_value %}
+            <p class="rule-extracted">Extracted: <code>{{ r.extracted_value }}</code></p>
+            {% endif %}
+            {% if r.bbox and r.bbox.image_index is not none %}
+            <p class="rule-extracted">Found on: <code>Side {{ r.bbox.image_index + 1 }}</code></p>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="debug-panel">
+    <details>
+        <summary>🔍 Debug: Raw OCR text (jo actual system ne label se padha)</summary>
+        <p class="debug-hint">
+            Agar koi field galat "FAIL" dikha rahi hai jabki wo label pe maujood hai, yahan check karo -
+            agar text yahan sahi dikh raha hai lekin rule fail ho raha hai, toh
+            <code>rules_engine/rules.json</code> ka regex pattern format match nahi kar raha (fix aasaan hai).
+            Agar text yahan galat/missing hai, toh OCR hi sahi se nahi padh paaya - photo ki lighting/resolution
+            better karke retry karo.
+        </p>
+        <pre class="debug-text">{{ raw_ocr_text if raw_ocr_text else "(koi text extract nahi hua)" }}</pre>
+    </details>
+</section>
+
+<div class="report-actions">
+    <a href="{{ url_for('home') }}" class="btn-secondary">Scan another product</a>
+    <a href="{{ url_for('dashboard') }}" class="btn-secondary">View all scans</a>
+</div>
+{% endblock %}
